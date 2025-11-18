@@ -20,8 +20,18 @@ const {
 const { authenticate, authorize } = require('../middlewares/auth');
 
 const bookingValidation = [
-  body('service_id').isInt().withMessage('Valid service ID is required'),
-  body('booking_time').isISO8601().withMessage('Valid booking time is required')
+  body('service_id').optional().isInt().withMessage('Valid service ID is required'),
+  body('items').optional().isArray().withMessage('Items must be an array'),
+  body('items.*.service_id').optional().isInt().withMessage('Each item must have a valid service ID'),
+  body('items.*.quantity').optional().isInt({ min: 1 }).withMessage('Quantity must be at least 1'),
+  body('booking_time').isISO8601().withMessage('Valid booking time is required'),
+  body().custom((value) => {
+    // Either service_id or items array must be provided
+    if (!value.service_id && (!value.items || !Array.isArray(value.items) || value.items.length === 0)) {
+      throw new Error('Either service_id or items array with at least one item is required');
+    }
+    return true;
+  })
 ];
 
 const assignProviderValidation = [

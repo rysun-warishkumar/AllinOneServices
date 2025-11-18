@@ -22,23 +22,25 @@ class Review {
 
   static async findByServiceId(service_id) {
     const [rows] = await pool.execute(
-      `SELECT r.*, u.name as user_name
+      `SELECT DISTINCT r.*, u.name as user_name
        FROM reviews r
        JOIN bookings b ON r.booking_id = b.id
        JOIN users u ON b.user_id = u.id
-       WHERE b.service_id = ?`,
-      [service_id]
+       LEFT JOIN booking_items bi ON b.id = bi.booking_id
+       WHERE b.service_id = ? OR bi.service_id = ?`,
+      [service_id, service_id]
     );
     return rows;
   }
 
   static async getAverageRating(service_id) {
     const [rows] = await pool.execute(
-      `SELECT AVG(r.rating) as average_rating, COUNT(r.id) as total_reviews
+      `SELECT AVG(r.rating) as average_rating, COUNT(DISTINCT r.id) as total_reviews
        FROM reviews r
        JOIN bookings b ON r.booking_id = b.id
-       WHERE b.service_id = ?`,
-      [service_id]
+       LEFT JOIN booking_items bi ON b.id = bi.booking_id
+       WHERE b.service_id = ? OR bi.service_id = ?`,
+      [service_id, service_id]
     );
     return rows[0];
   }

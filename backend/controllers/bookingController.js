@@ -1,39 +1,258 @@
 const Booking = require('../models/Booking');
 const Service = require('../models/Service');
+const Coupon = require('../models/Coupon');
+const Notification = require('../models/Notification');
+const User = require('../models/User');
+const ServiceProvider = require('../models/ServiceProvider');
 const { sendResponse } = require('../utils/response');
 const { validationResult } = require('express-validator');
 
 const createBooking = async (req, res, next) => {
+  const connection = await require('../config/database').getConnection();
+  
   try {
+    await connection.beginTransaction();
+
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
+      await connection.rollback();
       return sendResponse(res, 400, false, 'Validation failed', errors.array());
     }
 
-    const { service_id, booking_time, address, special_requirements, payment_method } = req.body;
+    const { service_id, booking_time, address, special_requirements, payment_method, coupon_id, items } = req.body;
     const user_id = req.user.id;
 
-    // Check if service exists
-    const service = await Service.findById(service_id);
-    if (!service) {
-      return sendResponse(res, 404, false, 'Service not found.');
+    // Check if it's multi-service booking
+    const isMultiService = items && Array.isArray(items) && items.length > 0;
+    
+    if (isMultiService) {
+      // Multi-service booking flow
+      if (items.length === 0) {
+        await connection.rollback();
+        return sendResponse(res, 400, false, 'At least one service is required for booking.');
+      }
+
+      // Validate all services exist and are available
+      const services = [];
+      let totalAmount = 0;
+      const BookingItem = require('../models/BookingItem');
+
+      for (const item of items) {
+        if (!item.service_id) {
+          await connection.rollback();
+          return sendResponse(res, 400, false, 'Service ID is required for all items.');
+        }
+
+        const service = await Service.findById(item.service_id);
+        if (!service) {
+          await connection.rollback();
+          return sendResponse(res, 404, false, `Service with ID ${item.service_id} not found.`);
+        }
+
+        services.push(service);
+        totalAmount += parseFloat(service.price) * (item.quantity || 1);
+      }
+
+      // Validate and apply overall coupon if provided
+      let overallCouponDiscount = 0;
+      let finalCouponId = null;
+
+      if (coupon_id) {
+        const coupon = await Coupon.findById(coupon_id);
+        if (coupon) {
+          // For multi-service, validate coupon against total amount
+          // Check if coupon applies to 'all' or specific services
+          const validation = await Coupon.validateCoupon(
+            coupon.coupon_code,
+            user_id,
+            items[0].service_id, // Use first service for validation
+            totalAmount
+          );
+
+          if (validation.valid) {
+            overallCouponDiscount = validation.coupon.discount_amount;
+            finalCouponId = coupon_id;
+
+            // Record coupon usage
+            await Coupon.recordUsage(
+              coupon_id,
+              user_id,
+              null,
+              overallCouponDiscount,
+              totalAmount,
+              totalAmount - overallCouponDiscount,
+              connection
+            );
+          } else {
+            await connection.rollback();
+            return sendResponse(res, 400, false, validation.error);
+          }
+        }
+      }
+
+      // Prepare booking items
+      const bookingItems = items.map((item, index) => ({
+        service_id: item.service_id,
+        service_price: parseFloat(services[index].price),
+        quantity: item.quantity || 1,
+        special_requirements: item.special_requirements || null,
+        coupon_id: null, // Individual item coupons not supported yet
+        coupon_discount_amount: 0
+      }));
+
+      const finalTotal = Math.max(0, totalAmount - overallCouponDiscount);
+
+      // Create booking with items
+      const bookingId = await Booking.create({
+        service_id: items[0].service_id, // First service for backward compatibility
+        user_id,
+        booking_time,
+        address,
+        special_requirements,
+        payment_method: payment_method || 'cash',
+        coupon_id: finalCouponId,
+        coupon_discount_amount: overallCouponDiscount,
+        total_amount: finalTotal,
+        items: bookingItems
+      }, connection);
+
+      // Update coupon usage with booking_id
+      if (finalCouponId) {
+        await connection.execute(
+          'UPDATE coupon_usage SET booking_id = ? WHERE coupon_id = ? AND user_id = ? AND booking_id IS NULL ORDER BY id DESC LIMIT 1',
+          [bookingId, finalCouponId, user_id]
+        );
+      }
+
+      await connection.commit();
+      const booking = await Booking.findById(bookingId);
+      connection.release();
+
+      // Create notification for admin about new booking
+      try {
+        const adminUsers = await User.findAll({ user_type: 'admin' });
+        const serviceNames = booking.items?.map(item => item.service_name).join(', ') || 'Multiple services';
+        
+        for (const admin of adminUsers) {
+          await Notification.create({
+            user_id: admin.id,
+            type: 'booking_created',
+            title: 'New Booking Request',
+            message: `A new booking has been created for ${serviceNames}. Booking ID: #${bookingId}`,
+            reference_type: 'booking',
+            reference_id: bookingId
+          });
+        }
+      } catch (notifError) {
+        console.error('Failed to create notification:', notifError);
+        // Don't fail the booking creation if notification fails
+      }
+
+      return sendResponse(res, 201, true, 'Multi-service booking created successfully. Your booking is pending and awaiting admin approval and provider assignment.', {
+        booking
+      });
+    } else {
+      // Single service booking flow (existing logic)
+      if (!service_id) {
+        await connection.rollback();
+        return sendResponse(res, 400, false, 'Service ID is required.');
+      }
+
+      const service = await Service.findById(service_id);
+      if (!service) {
+        await connection.rollback();
+        return sendResponse(res, 404, false, 'Service not found.');
+      }
+
+      let couponDiscountAmount = 0;
+      let finalCouponId = null;
+
+      // Validate and apply coupon if provided
+      if (coupon_id) {
+        const coupon = await Coupon.findById(coupon_id);
+        if (coupon) {
+          const validation = await Coupon.validateCoupon(
+            coupon.coupon_code,
+            user_id,
+            service_id,
+            parseFloat(service.price)
+          );
+
+          if (validation.valid) {
+            couponDiscountAmount = validation.coupon.discount_amount;
+            finalCouponId = coupon_id;
+
+            // Record coupon usage
+            await Coupon.recordUsage(
+              coupon_id,
+              user_id,
+              null,
+              couponDiscountAmount,
+              parseFloat(service.price),
+              parseFloat(service.price) - couponDiscountAmount,
+              connection
+            );
+          } else {
+            await connection.rollback();
+            return sendResponse(res, 400, false, validation.error);
+          }
+        }
+      }
+
+      const finalAmount = parseFloat(service.price) - couponDiscountAmount;
+
+      const bookingId = await Booking.create({
+        service_id,
+        user_id,
+        booking_time,
+        address,
+        special_requirements,
+        payment_method: payment_method || 'cash',
+        coupon_id: finalCouponId,
+        coupon_discount_amount: couponDiscountAmount,
+        total_amount: finalAmount
+      }, connection);
+
+      // Update coupon usage with booking_id
+      if (finalCouponId) {
+        await connection.execute(
+          'UPDATE coupon_usage SET booking_id = ? WHERE coupon_id = ? AND user_id = ? AND booking_id IS NULL ORDER BY id DESC LIMIT 1',
+          [bookingId, finalCouponId, user_id]
+        );
+      }
+
+      await connection.commit();
+      const booking = await Booking.findById(bookingId);
+      connection.release();
+
+      // Create notification for admin about new booking
+      try {
+        const adminUsers = await User.findAll({ user_type: 'admin' });
+        const service = await Service.findById(service_id);
+        const serviceName = service?.service_name || 'Service';
+        
+        for (const admin of adminUsers) {
+          await Notification.create({
+            user_id: admin.id,
+            type: 'booking_created',
+            title: 'New Booking Request',
+            message: `A new booking has been created for ${serviceName}. Booking ID: #${bookingId}`,
+            reference_type: 'booking',
+            reference_id: bookingId
+          });
+        }
+      } catch (notifError) {
+        console.error('Failed to create notification:', notifError);
+        // Don't fail the booking creation if notification fails
+      }
+
+      return sendResponse(res, 201, true, 'Booking created successfully. Your booking is pending and awaiting admin approval and provider assignment.', {
+        booking
+      });
     }
-
-    const bookingId = await Booking.create({
-      service_id,
-      user_id,
-      booking_time,
-      address,
-      special_requirements,
-      payment_method: payment_method || 'cash'
-    });
-
-    const booking = await Booking.findById(bookingId);
-
-    sendResponse(res, 201, true, 'Booking created successfully. Your booking is pending and awaiting admin approval and provider assignment.', {
-      booking
-    });
   } catch (error) {
+    await connection.rollback();
+    connection.release();
     next(error);
   }
 };
@@ -137,6 +356,27 @@ const assignProvider = async (req, res, next) => {
     });
 
     const updatedBooking = await Booking.findById(id);
+
+    // Create notification for the assigned provider
+    try {
+      const provider = await ServiceProvider.findById(assigned_provider_id);
+      if (provider && provider.user_id) {
+        const service = await Service.findById(booking.service_id);
+        const serviceName = service?.service_name || 'Service';
+        
+        await Notification.create({
+          user_id: provider.user_id,
+          type: 'booking_assigned',
+          title: 'New Service Assignment',
+          message: `You have been assigned a new booking for ${serviceName}. Booking ID: #${id}`,
+          reference_type: 'booking',
+          reference_id: id
+        });
+      }
+    } catch (notifError) {
+      console.error('Failed to create notification:', notifError);
+      // Don't fail the assignment if notification fails
+    }
 
     sendResponse(res, 200, true, 'Provider assigned successfully', {
       booking: updatedBooking

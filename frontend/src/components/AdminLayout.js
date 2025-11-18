@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { APP_CONFIG } from '../config/app';
+import NotificationBell from './NotificationBell';
 
 const AdminLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -21,6 +22,7 @@ const AdminLayout = () => {
     { path: '/admin/bookings', label: 'Bookings Management', icon: '📅' },
     { path: '/admin/users', label: 'Users Management', icon: '👥' },
     { path: '/admin/wallets', label: 'Wallets Management', icon: '💳' },
+    { path: '/admin/coupons', label: 'Coupons Management', icon: '🎫' },
     { path: '/admin/reports', label: 'Reports', icon: '📈' },
     { path: '/admin/settings', label: 'Settings', icon: '⚙️' },
   ];
@@ -47,6 +49,7 @@ const AdminLayout = () => {
             <span className="text-gray-500 hidden md:inline">Admin Dashboard</span>
           </div>
           <div className="flex items-center space-x-4">
+            <NotificationBell />
             <span className="text-sm text-gray-700 hidden sm:inline">
               {user?.name} ({user?.user_type})
             </span>

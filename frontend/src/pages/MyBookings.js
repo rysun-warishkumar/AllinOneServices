@@ -153,7 +153,9 @@ const MyBookings = () => {
       // Totals
       const serviceAmount = parseFloat(booking.price || 0);
       const extraChargesTotal = parseFloat(booking.extra_charges_total || 0);
-      const totalAmount = serviceAmount + extraChargesTotal;
+      const couponDiscount = parseFloat(booking.coupon_discount_amount || 0);
+      const subtotal = serviceAmount + extraChargesTotal;
+      const totalAmount = Math.max(0, subtotal - couponDiscount);
 
       // Calculate consistent positions for alignment
       const summaryStartX = pageWidth - margin - 100;
@@ -170,6 +172,23 @@ const MyBookings = () => {
       if (extraChargesTotal > 0) {
         doc.text('Extra Charges:', summaryStartX, yPosition, { align: 'right' });
         doc.text(`Rs. ${extraChargesTotal.toFixed(2)}`, amountEndX, yPosition, { align: 'right' });
+        yPosition += 6;
+      }
+
+      // Show Subtotal if there are extra charges or coupon
+      if (extraChargesTotal > 0 || couponDiscount > 0) {
+        doc.text('Subtotal:', summaryStartX, yPosition, { align: 'right' });
+        doc.text(`Rs. ${subtotal.toFixed(2)}`, amountEndX, yPosition, { align: 'right' });
+        yPosition += 6;
+      }
+
+      // Show Coupon Discount if applied
+      if (couponDiscount > 0 && booking.coupon_code) {
+        doc.setFont(undefined, 'normal');
+        doc.setTextColor(0, 128, 0); // Green color for discount
+        doc.text(`Discount (${booking.coupon_code}):`, summaryStartX, yPosition, { align: 'right' });
+        doc.text(`-Rs. ${couponDiscount.toFixed(2)}`, amountEndX, yPosition, { align: 'right' });
+        doc.setTextColor(0, 0, 0); // Reset to black
         yPosition += 6;
       }
 

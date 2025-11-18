@@ -3,6 +3,7 @@ const Booking = require('../models/Booking');
 const User = require('../models/User');
 const ServiceProvider = require('../models/ServiceProvider');
 const Category = require('../models/Category');
+const HomeGallery = require('../models/HomeGallery');
 const pool = require('../config/database');
 const { sendResponse } = require('../utils/response');
 const { validationResult } = require('express-validator');
@@ -694,6 +695,87 @@ const rejectService = async (req, res, next) => {
   }
 };
 
+// Home Gallery Management
+const getHomeGalleryImages = async (req, res, next) => {
+  try {
+    const images = await HomeGallery.findAll({ is_active: true });
+    sendResponse(res, 200, true, 'Gallery images retrieved successfully', { images });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getAllHomeGalleryImages = async (req, res, next) => {
+  try {
+    const images = await HomeGallery.findAll();
+    sendResponse(res, 200, true, 'All gallery images retrieved successfully', { images });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const createHomeGalleryImage = async (req, res, next) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return sendResponse(res, 400, false, 'Validation failed', errors.array());
+    }
+
+    const { image_url, custom_text, display_order, is_active } = req.body;
+    const imageId = await HomeGallery.create({ image_url, custom_text, display_order, is_active });
+    const image = await HomeGallery.findById(imageId);
+    sendResponse(res, 201, true, 'Gallery image created successfully', { image });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updateHomeGalleryImage = async (req, res, next) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return sendResponse(res, 400, false, 'Validation failed', errors.array());
+    }
+
+    const { id } = req.params;
+    const { image_url, custom_text, display_order, is_active } = req.body;
+    
+    const image = await HomeGallery.findById(id);
+    if (!image) {
+      return sendResponse(res, 404, false, 'Gallery image not found.');
+    }
+
+    const updated = await HomeGallery.update(id, { image_url, custom_text, display_order, is_active });
+    if (!updated) {
+      return sendResponse(res, 400, false, 'Failed to update gallery image.');
+    }
+
+    const updatedImage = await HomeGallery.findById(id);
+    sendResponse(res, 200, true, 'Gallery image updated successfully', { image: updatedImage });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const deleteHomeGalleryImage = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const image = await HomeGallery.findById(id);
+    if (!image) {
+      return sendResponse(res, 404, false, 'Gallery image not found.');
+    }
+
+    const deleted = await HomeGallery.delete(id);
+    if (!deleted) {
+      return sendResponse(res, 400, false, 'Failed to delete gallery image.');
+    }
+
+    sendResponse(res, 200, true, 'Gallery image deleted successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getDashboardData,
   trackVisit,
@@ -716,6 +798,11 @@ module.exports = {
   updateCategory,
   deleteCategory,
   approveService,
-  rejectService
+  rejectService,
+  getHomeGalleryImages,
+  getAllHomeGalleryImages,
+  createHomeGalleryImage,
+  updateHomeGalleryImage,
+  deleteHomeGalleryImage
 };
 

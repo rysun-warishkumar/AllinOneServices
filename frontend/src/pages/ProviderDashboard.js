@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { providerService } from '../services/providerService';
 import { serviceService } from '../services/serviceService';
@@ -12,13 +12,14 @@ import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, L
 
 const ProviderDashboard = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [profile, setProfile] = useState(null);
   const [services, setServices] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('overview');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'overview');
+  const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || '');
   const [showAddServiceForm, setShowAddServiceForm] = useState(false);
   const [categories, setCategories] = useState([]);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -33,6 +34,21 @@ const ProviderDashboard = () => {
   const [billData, setBillData] = useState(null);
   const { register, handleSubmit, formState: { errors }, reset, setValue, watch } = useForm();
   const imageUrl = watch('image_url');
+
+  // Sync activeTab and statusFilter with URL parameters on mount and when URL changes
+  useEffect(() => {
+    const tabFromUrl = searchParams.get('tab') || 'overview';
+    const statusFromUrl = searchParams.get('status') || '';
+    
+    if (tabFromUrl !== activeTab) {
+      setActiveTab(tabFromUrl);
+    }
+    
+    if (statusFromUrl !== statusFilter) {
+      setStatusFilter(statusFromUrl);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   useEffect(() => {
     loadData();
@@ -325,12 +341,12 @@ const ProviderDashboard = () => {
         )}
 
         {/* Stats Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6 mb-8">
           <div className="bg-white rounded-xl shadow-md p-6">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-gray-600">Total Revenue</p>
-                <p className="text-3xl font-bold text-gray-900 mt-2">${stats.totalRevenue.toFixed(2)}</p>
+                <p className="text-3xl font-bold text-gray-900 mt-2">₹{stats.totalRevenue.toFixed(2)}</p>
               </div>
               <div className="bg-green-100 rounded-full p-4">
                 <span className="text-3xl">💰</span>
@@ -345,6 +361,26 @@ const ProviderDashboard = () => {
               </div>
               <div className="bg-blue-100 rounded-full p-4">
                 <span className="text-3xl">📅</span>
+              </div>
+            </div>
+          </div>
+          <div 
+            onClick={() => {
+              const newParams = new URLSearchParams(searchParams);
+              newParams.set('tab', 'bookings');
+              newParams.set('status', 'assigned');
+              setSearchParams(newParams);
+            }}
+            className="bg-white rounded-xl shadow-md p-6 cursor-pointer hover:shadow-lg transition-shadow border-2 border-transparent hover:border-primary-500"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-gray-600">Assigned Services</p>
+                <p className="text-3xl font-bold text-primary-600 mt-2">{stats.assignedBookings}</p>
+                <p className="text-xs text-gray-500 mt-1">Click to view</p>
+              </div>
+              <div className="bg-orange-100 rounded-full p-4">
+                <span className="text-3xl">📋</span>
               </div>
             </div>
           </div>
@@ -378,7 +414,12 @@ const ProviderDashboard = () => {
           <div className="border-b border-gray-200">
             <nav className="flex -mb-px overflow-x-auto">
               <button
-                onClick={() => setActiveTab('overview')}
+                onClick={() => {
+                  const newParams = new URLSearchParams(searchParams);
+                  newParams.set('tab', 'overview');
+                  newParams.delete('status'); // Clear status filter when switching tabs
+                  setSearchParams(newParams);
+                }}
                 className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                   activeTab === 'overview'
                     ? 'border-primary-600 text-primary-600'
@@ -388,7 +429,15 @@ const ProviderDashboard = () => {
                 Overview
               </button>
               <button
-                onClick={() => setActiveTab('bookings')}
+                onClick={() => {
+                  const newParams = new URLSearchParams(searchParams);
+                  newParams.set('tab', 'bookings');
+                  // Keep status filter if it exists, otherwise clear it
+                  if (!searchParams.get('status')) {
+                    newParams.delete('status');
+                  }
+                  setSearchParams(newParams);
+                }}
                 className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                   activeTab === 'bookings'
                     ? 'border-primary-600 text-primary-600'
@@ -398,7 +447,12 @@ const ProviderDashboard = () => {
                 Bookings
               </button>
               <button
-                onClick={() => setActiveTab('services')}
+                onClick={() => {
+                  const newParams = new URLSearchParams(searchParams);
+                  newParams.set('tab', 'services');
+                  newParams.delete('status'); // Clear status filter when switching tabs
+                  setSearchParams(newParams);
+                }}
                 className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                   activeTab === 'services'
                     ? 'border-primary-600 text-primary-600'
@@ -408,7 +462,12 @@ const ProviderDashboard = () => {
                 My Services
               </button>
               <button
-                onClick={() => setActiveTab('reviews')}
+                onClick={() => {
+                  const newParams = new URLSearchParams(searchParams);
+                  newParams.set('tab', 'reviews');
+                  newParams.delete('status'); // Clear status filter when switching tabs
+                  setSearchParams(newParams);
+                }}
                 className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                   activeTab === 'reviews'
                     ? 'border-primary-600 text-primary-600'
@@ -418,7 +477,12 @@ const ProviderDashboard = () => {
                 Reviews & Feedback
               </button>
               <button
-                onClick={() => setActiveTab('profile')}
+                onClick={() => {
+                  const newParams = new URLSearchParams(searchParams);
+                  newParams.set('tab', 'profile');
+                  newParams.delete('status'); // Clear status filter when switching tabs
+                  setSearchParams(newParams);
+                }}
                 className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                   activeTab === 'profile'
                     ? 'border-primary-600 text-primary-600'
@@ -478,7 +542,17 @@ const ProviderDashboard = () => {
                   <h2 className="text-2xl font-bold text-gray-900">Booking Requests</h2>
                   <select
                     value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
+                    onChange={(e) => {
+                      const newStatus = e.target.value;
+                      setStatusFilter(newStatus);
+                      const newParams = new URLSearchParams(searchParams);
+                      if (newStatus) {
+                        newParams.set('status', newStatus);
+                      } else {
+                        newParams.delete('status');
+                      }
+                      setSearchParams(newParams);
+                    }}
                     className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
                   >
                     <option value="">All Statuses</option>

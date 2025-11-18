@@ -4,10 +4,13 @@ import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { AuthProvider } from './context/AuthContext';
 import { LocationProvider } from './context/LocationContext';
+import { CartProvider } from './context/CartContext';
+import { ThemeProvider } from './context/ThemeContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout';
 import AdminLayout from './components/AdminLayout';
 import ScrollToTop from './components/ScrollToTop';
+import ThemeToggle from './components/ThemeToggle';
 
 // Pages
 import Home from './pages/Home';
@@ -20,12 +23,13 @@ import ServiceDetail from './pages/ServiceDetail';
 import MyBookings from './pages/MyBookings';
 import CustomerDashboard from './pages/CustomerDashboard';
 import ProviderDashboard from './pages/ProviderDashboard';
-import Wallet from './pages/Wallet';
 import AboutUs from './pages/AboutUs';
 import ContactUs from './pages/ContactUs';
 import TermsAndConditions from './pages/TermsAndConditions';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import PaymentPage from './pages/PaymentPage';
+import Cart from './pages/Cart';
+import MultiServiceBooking from './pages/MultiServiceBooking';
 
 // Admin Pages
 import DashboardHome from './pages/admin/DashboardHome';
@@ -35,15 +39,19 @@ import BookingsManagement from './pages/admin/BookingsManagement';
 import UsersManagement from './pages/admin/UsersManagement';
 import UserDetails from './pages/admin/UserDetails';
 import WalletsManagement from './pages/admin/WalletsManagement';
+import CouponsManagement from './pages/admin/CouponsManagement';
 import Reports from './pages/admin/Reports';
 import Settings from './pages/admin/Settings';
 
 function App() {
   return (
-    <AuthProvider>
-      <LocationProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <LocationProvider>
+            <CartProvider>
         <Router>
         <ScrollToTop />
+        <ThemeToggle />
         <Routes>
           {/* Public Routes */}
           <Route path="/login" element={<Login />} />
@@ -57,6 +65,19 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={['customer']}>
                 <PaymentPage />
+              </ProtectedRoute>
+            }
+          />
+          
+          {/* Cart Page */}
+          <Route path="/cart" element={<Cart />} />
+          
+          {/* Multi-Service Booking Page */}
+          <Route
+            path="/book"
+            element={
+              <ProtectedRoute allowedRoles={['customer']}>
+                <MultiServiceBooking />
               </ProtectedRoute>
             }
           />
@@ -89,11 +110,12 @@ function App() {
               }
             />
             
+            {/* Wallet route redirects to dashboard wallet tab */}
             <Route
               path="/customer/wallet"
               element={
                 <ProtectedRoute allowedRoles={['customer']}>
-                  <Wallet />
+                  <Navigate to="/customer/dashboard?tab=wallet" replace />
                 </ProtectedRoute>
               }
             />
@@ -124,6 +146,7 @@ function App() {
             <Route path="users" element={<UsersManagement />} />
             <Route path="users/:id" element={<UserDetails />} />
             <Route path="wallets" element={<WalletsManagement />} />
+            <Route path="coupons" element={<CouponsManagement />} />
             <Route path="reports" element={<Reports />} />
             <Route path="settings" element={<Settings />} />
             <Route path="" element={<Navigate to="/admin/dashboard" replace />} />
@@ -143,8 +166,10 @@ function App() {
           pauseOnHover
         />
         </Router>
-      </LocationProvider>
-    </AuthProvider>
+          </CartProvider>
+        </LocationProvider>
+      </AuthProvider>
+      </ThemeProvider>
   );
 }
 

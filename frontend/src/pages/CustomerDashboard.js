@@ -12,7 +12,7 @@ import jsPDF from 'jspdf';
 
 const CustomerDashboard = () => {
   const { user, updateUser } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [bookingsLoading, setBookingsLoading] = useState(true);
@@ -32,6 +32,15 @@ const CustomerDashboard = () => {
       email: user?.email || ''
     }
   });
+
+  // Sync activeTab with URL parameter
+  useEffect(() => {
+    const tabFromUrl = searchParams.get('tab') || 'bookings';
+    if (tabFromUrl !== activeTab) {
+      setActiveTab(tabFromUrl);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   useEffect(() => {
     if (user) {
@@ -183,7 +192,9 @@ const CustomerDashboard = () => {
       // Totals
       const serviceAmount = parseFloat(booking.price || 0);
       const extraChargesTotal = parseFloat(booking.extra_charges_total || 0);
-      const totalAmount = serviceAmount + extraChargesTotal;
+      const couponDiscount = parseFloat(booking.coupon_discount_amount || 0);
+      const subtotal = serviceAmount + extraChargesTotal;
+      const totalAmount = Math.max(0, subtotal - couponDiscount);
 
       // Calculate consistent positions for alignment
       const summaryStartX = pageWidth - margin - 100;
@@ -200,6 +211,23 @@ const CustomerDashboard = () => {
       if (extraChargesTotal > 0) {
         doc.text('Extra Charges:', summaryStartX, yPosition, { align: 'right' });
         doc.text(`Rs. ${extraChargesTotal.toFixed(2)}`, amountEndX, yPosition, { align: 'right' });
+        yPosition += 6;
+      }
+
+      // Show Subtotal if there are extra charges or coupon
+      if (extraChargesTotal > 0 || couponDiscount > 0) {
+        doc.text('Subtotal:', summaryStartX, yPosition, { align: 'right' });
+        doc.text(`Rs. ${subtotal.toFixed(2)}`, amountEndX, yPosition, { align: 'right' });
+        yPosition += 6;
+      }
+
+      // Show Coupon Discount if applied
+      if (couponDiscount > 0 && booking.coupon_code) {
+        doc.setFont(undefined, 'normal');
+        doc.setTextColor(0, 128, 0); // Green color for discount
+        doc.text(`Discount (${booking.coupon_code}):`, summaryStartX, yPosition, { align: 'right' });
+        doc.text(`-Rs. ${couponDiscount.toFixed(2)}`, amountEndX, yPosition, { align: 'right' });
+        doc.setTextColor(0, 0, 0); // Reset to black
         yPosition += 6;
       }
 
@@ -387,7 +415,11 @@ const CustomerDashboard = () => {
           <div className="border-b border-gray-200">
             <nav className="flex -mb-px">
               <button
-                onClick={() => setActiveTab('bookings')}
+                onClick={() => {
+                  const newParams = new URLSearchParams(searchParams);
+                  newParams.set('tab', 'bookings');
+                  setSearchParams(newParams);
+                }}
                 className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors ${
                   activeTab === 'bookings'
                     ? 'border-primary-600 text-primary-600'
@@ -397,7 +429,11 @@ const CustomerDashboard = () => {
                 My Bookings
               </button>
               <button
-                onClick={() => setActiveTab('wallet')}
+                onClick={() => {
+                  const newParams = new URLSearchParams(searchParams);
+                  newParams.set('tab', 'wallet');
+                  setSearchParams(newParams);
+                }}
                 className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors ${
                   activeTab === 'wallet'
                     ? 'border-primary-600 text-primary-600'
@@ -407,7 +443,11 @@ const CustomerDashboard = () => {
                 My Wallet
               </button>
               <button
-                onClick={() => setActiveTab('profile')}
+                onClick={() => {
+                  const newParams = new URLSearchParams(searchParams);
+                  newParams.set('tab', 'profile');
+                  setSearchParams(newParams);
+                }}
                 className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors ${
                   activeTab === 'profile'
                     ? 'border-primary-600 text-primary-600'
@@ -427,7 +467,7 @@ const CustomerDashboard = () => {
                   <h2 className="text-2xl font-bold text-gray-900">Booking History</h2>
                   <Link
                     to="/services"
-                    className="bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg font-medium transition-colors"
+                    className="bg-gradient-to-r from-primary-600 to-primary-700 dark:from-primary-500 dark:to-primary-600 hover:from-primary-700 hover:to-primary-800 dark:hover:from-primary-600 dark:hover:to-primary-700 text-white px-4 py-2 rounded-lg font-medium shadow-lg hover:shadow-xl hover:shadow-primary-500/25 dark:hover:shadow-primary-400/25 transform hover:scale-105 active:scale-95 transition-all duration-200"
                   >
                     Book New Service
                   </Link>
@@ -460,7 +500,7 @@ const CustomerDashboard = () => {
                     <p className="text-gray-500 text-lg mb-4">No bookings found</p>
                     <Link
                       to="/services"
-                      className="inline-block bg-primary-600 hover:bg-primary-700 text-white px-6 py-3 rounded-lg font-medium transition-colors"
+                      className="inline-block bg-gradient-to-r from-primary-600 to-primary-700 dark:from-primary-500 dark:to-primary-600 hover:from-primary-700 hover:to-primary-800 dark:hover:from-primary-600 dark:hover:to-primary-700 text-white px-6 py-3 rounded-lg font-medium shadow-lg hover:shadow-xl hover:shadow-primary-500/25 dark:hover:shadow-primary-400/25 transform hover:scale-105 active:scale-95 transition-all duration-200"
                     >
                       Browse Services
                     </Link>
@@ -607,7 +647,7 @@ const CustomerDashboard = () => {
                   <h2 className="text-2xl font-bold text-gray-900">My Wallet</h2>
                   <button
                     onClick={() => setShowTopUpModal(true)}
-                    className="bg-primary-600 hover:bg-primary-700 text-white px-6 py-2 rounded-lg font-medium transition-colors w-full sm:w-auto"
+                    className="bg-gradient-to-r from-primary-600 to-primary-700 dark:from-primary-500 dark:to-primary-600 hover:from-primary-700 hover:to-primary-800 dark:hover:from-primary-600 dark:hover:to-primary-700 text-white px-6 py-2 rounded-lg font-medium shadow-lg hover:shadow-xl hover:shadow-primary-500/25 dark:hover:shadow-primary-400/25 transform hover:scale-105 active:scale-95 transition-all duration-200 w-full sm:w-auto"
                   >
                     + Add Money
                   </button>
@@ -772,7 +812,7 @@ const CustomerDashboard = () => {
                   <div className="pt-4">
                     <button
                       type="submit"
-                      className="bg-primary-600 hover:bg-primary-700 text-white px-6 py-3 rounded-lg font-semibold transition-colors"
+                      className="bg-gradient-to-r from-primary-600 to-primary-700 dark:from-primary-500 dark:to-primary-600 hover:from-primary-700 hover:to-primary-800 dark:hover:from-primary-600 dark:hover:to-primary-700 text-white px-6 py-3 rounded-lg font-semibold shadow-lg hover:shadow-xl hover:shadow-primary-500/25 dark:hover:shadow-primary-400/25 transform hover:scale-105 active:scale-95 transition-all duration-200"
                     >
                       Update Profile
                     </button>
@@ -815,7 +855,7 @@ const CustomerDashboard = () => {
                 <button
                   onClick={handleTopUp}
                   disabled={topUpLoading}
-                  className="flex-1 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-md font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex-1 bg-gradient-to-r from-primary-600 to-primary-700 dark:from-primary-500 dark:to-primary-600 hover:from-primary-700 hover:to-primary-800 dark:hover:from-primary-600 dark:hover:to-primary-700 text-white px-4 py-2 rounded-lg font-medium shadow-lg hover:shadow-xl hover:shadow-primary-500/25 dark:hover:shadow-primary-400/25 transform hover:scale-105 active:scale-95 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
                 >
                   {topUpLoading ? 'Processing...' : 'Add Money'}
                 </button>

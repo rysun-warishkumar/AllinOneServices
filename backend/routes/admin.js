@@ -4,7 +4,10 @@ const { body } = require('express-validator');
 const { authenticate, authorize } = require('../middlewares/auth');
 const adminController = require('../controllers/adminController');
 
-// All admin routes require authentication and admin role
+// Public route for home gallery images (must be before auth middleware)
+router.get('/home-gallery/public', adminController.getHomeGalleryImages);
+
+// All other admin routes require authentication and admin role
 router.use(authenticate);
 router.use(authorize('admin'));
 
@@ -385,6 +388,260 @@ router.get('/wallet-transactions', adminWalletController.getAllTransactions);
  *         description: Wallet adjusted successfully
  */
 router.post('/wallets/:userId/adjust', walletAdjustValidation, adminWalletController.adjustWallet);
+
+// Coupon management routes
+const couponController = require('../controllers/couponController');
+
+/**
+ * @swagger
+ * /api/admin/coupons:
+ *   get:
+ *     summary: Get all coupons
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Coupons retrieved successfully
+ *   post:
+ *     summary: Create a new coupon
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       201:
+ *         description: Coupon created successfully
+ */
+router.get('/coupons', couponController.getAllCoupons);
+router.post('/coupons', [
+  body('coupon_code').trim().notEmpty().withMessage('Coupon code is required').isLength({ min: 3, max: 50 }).withMessage('Coupon code must be between 3 and 50 characters'),
+  body('discount_type').isIn(['fixed', 'percentage']).withMessage('Discount type must be fixed or percentage'),
+  body('discount_value').isFloat({ min: 0.01 }).withMessage('Discount value must be greater than 0'),
+  body('minimum_amount').optional({ nullable: true, checkFalsy: true }).isFloat({ min: 0 }).withMessage('Minimum amount must be 0 or greater'),
+  body('maximum_discount').optional({ nullable: true, checkFalsy: true }).custom((value) => {
+    if (value === null || value === undefined || value === '') return true;
+    return parseFloat(value) >= 0;
+  }).withMessage('Maximum discount must be 0 or greater'),
+  body('usage_limit').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }).withMessage('Usage limit must be a positive integer'),
+  body('per_user_limit').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }).withMessage('Per user limit must be a positive integer'),
+  body('start_date').isISO8601().withMessage('Start date must be a valid date'),
+  body('end_date').isISO8601().withMessage('End date must be a valid date'),
+  body('is_active').optional().isBoolean().withMessage('is_active must be a boolean'),
+  body('applicable_to').optional().isIn(['all', 'service', 'category']).withMessage('Applicable to must be all, service, or category'),
+  body('applicable_service_id').optional({ nullable: true, checkFalsy: true }).custom((value, { req }) => {
+    if (req.body.applicable_to === 'service') {
+      if (!value) return false;
+      return Number.isInteger(parseInt(value));
+    }
+    return true;
+  }).withMessage('Applicable service ID must be a valid integer when applicable_to is service'),
+  body('applicable_category_id').optional({ nullable: true, checkFalsy: true }).custom((value, { req }) => {
+    if (req.body.applicable_to === 'category') {
+      if (!value) return false;
+      return Number.isInteger(parseInt(value));
+    }
+    return true;
+  }).withMessage('Applicable category ID must be a valid integer when applicable_to is category')
+], couponController.createCoupon);
+
+/**
+ * @swagger
+ * /api/admin/coupons/{id}:
+ *   get:
+ *     summary: Get coupon by ID
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Coupon retrieved successfully
+ *   put:
+ *     summary: Update coupon
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Coupon updated successfully
+ *   delete:
+ *     summary: Delete coupon
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Coupon deleted successfully
+ */
+router.get('/coupons/:id', couponController.getCouponById);
+router.put('/coupons/:id', [
+  body('coupon_code').optional().trim().isLength({ min: 3, max: 50 }).withMessage('Coupon code must be between 3 and 50 characters'),
+  body('discount_type').optional().isIn(['fixed', 'percentage']).withMessage('Discount type must be fixed or percentage'),
+  body('discount_value').optional().isFloat({ min: 0.01 }).withMessage('Discount value must be greater than 0'),
+  body('minimum_amount').optional({ nullable: true, checkFalsy: true }).isFloat({ min: 0 }).withMessage('Minimum amount must be 0 or greater'),
+  body('maximum_discount').optional({ nullable: true, checkFalsy: true }).custom((value) => {
+    if (value === null || value === undefined || value === '') return true;
+    return parseFloat(value) >= 0;
+  }).withMessage('Maximum discount must be 0 or greater'),
+  body('usage_limit').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }).withMessage('Usage limit must be a positive integer'),
+  body('per_user_limit').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }).withMessage('Per user limit must be a positive integer'),
+  body('start_date').optional().isISO8601().withMessage('Start date must be a valid date'),
+  body('end_date').optional().isISO8601().withMessage('End date must be a valid date'),
+  body('is_active').optional().isBoolean().withMessage('is_active must be a boolean'),
+  body('applicable_to').optional().isIn(['all', 'service', 'category']).withMessage('Applicable to must be all, service, or category'),
+  body('applicable_service_id').optional({ nullable: true, checkFalsy: true }).custom((value, { req }) => {
+    if (req.body.applicable_to === 'service') {
+      if (!value) return false;
+      return Number.isInteger(parseInt(value));
+    }
+    return true;
+  }).withMessage('Applicable service ID must be a valid integer when applicable_to is service'),
+  body('applicable_category_id').optional({ nullable: true, checkFalsy: true }).custom((value, { req }) => {
+    if (req.body.applicable_to === 'category') {
+      if (!value) return false;
+      return Number.isInteger(parseInt(value));
+    }
+    return true;
+  }).withMessage('Applicable category ID must be a valid integer when applicable_to is category')
+], couponController.updateCoupon);
+router.delete('/coupons/:id', couponController.deleteCoupon);
+
+/**
+ * @swagger
+ * /api/admin/coupons/{id}/usage:
+ *   get:
+ *     summary: Get coupon usage history
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Usage history retrieved successfully
+ */
+router.get('/coupons/:id/usage', couponController.getCouponUsage);
+
+// Home Gallery Management Routes
+const galleryValidation = [
+  body('image_url').trim().notEmpty().withMessage('Image URL is required'),
+  body('custom_text').optional().trim().isLength({ max: 255 }).withMessage('Custom text must be less than 255 characters'),
+  body('display_order').optional().isInt({ min: 0 }).withMessage('Display order must be a non-negative integer'),
+  body('is_active').optional().isBoolean().withMessage('is_active must be a boolean')
+];
+
+/**
+ * @swagger
+ * /api/admin/home-gallery:
+ *   get:
+ *     summary: Get all home gallery images (admin)
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Gallery images retrieved successfully
+ */
+router.get('/home-gallery', authenticate, authorize('admin'), adminController.getAllHomeGalleryImages);
+
+/**
+ * @swagger
+ * /api/admin/home-gallery/public:
+ *   get:
+ *     summary: Get active home gallery images (public)
+ *     tags: [Admin]
+ *     responses:
+ *       200:
+ *         description: Gallery images retrieved successfully
+ */
+// Public route moved to top of file (before auth middleware)
+
+/**
+ * @swagger
+ * /api/admin/home-gallery:
+ *   post:
+ *     summary: Create a new home gallery image
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - image_url
+ *             properties:
+ *               image_url:
+ *                 type: string
+ *               custom_text:
+ *                 type: string
+ *                 description: Optional custom text to display on hover (max 255 characters)
+ *                 maxLength: 255
+ *               display_order:
+ *                 type: integer
+ *               is_active:
+ *                 type: boolean
+ *     responses:
+ *       201:
+ *         description: Gallery image created successfully
+ */
+router.post('/home-gallery', authenticate, authorize('admin'), galleryValidation, adminController.createHomeGalleryImage);
+
+/**
+ * @swagger
+ * /api/admin/home-gallery/:id:
+ *   put:
+ *     summary: Update a home gallery image
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               image_url:
+ *                 type: string
+ *               custom_text:
+ *                 type: string
+ *                 description: Optional custom text to display on hover (max 255 characters, leave empty to remove)
+ *                 maxLength: 255
+ *               display_order:
+ *                 type: integer
+ *               is_active:
+ *                 type: boolean
+ *     responses:
+ *       200:
+ *         description: Gallery image updated successfully
+ */
+router.put('/home-gallery/:id', authenticate, authorize('admin'), galleryValidation, adminController.updateHomeGalleryImage);
+
+/**
+ * @swagger
+ * /api/admin/home-gallery/:id:
+ *   delete:
+ *     summary: Delete a home gallery image
+ *     tags: [Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     responses:
+ *       200:
+ *         description: Gallery image deleted successfully
+ */
+router.delete('/home-gallery/:id', authenticate, authorize('admin'), adminController.deleteHomeGalleryImage);
 
 module.exports = router;
 

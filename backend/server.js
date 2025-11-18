@@ -75,9 +75,11 @@ app.use('/api/provider/services', require('./routes/providerServices'));
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/wallet', require('./routes/wallet'));
+app.use('/api/coupons', require('./routes/coupons'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/categories', categoryRoutes);
 app.use('/api/upload', uploadRoutes);
+app.use('/api/notifications', require('./routes/notifications'));
 
 // Serve uploaded files statically
 app.use('/uploads', require('express').static(path.join(__dirname, 'uploads')));

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { bookingService } from '../services/bookingService';
+import { couponService } from '../services/couponService';
 import { toast } from 'react-toastify';
 
 const PaymentPage = () => {
@@ -11,18 +12,56 @@ const PaymentPage = () => {
   const [processing, setProcessing] = useState(false);
   const [countdown, setCountdown] = useState(5);
   const [paymentStatus, setPaymentStatus] = useState(null); // 'processing', 'success', 'failed'
+  const [couponCode, setCouponCode] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
+  const [couponError, setCouponError] = useState('');
 
   // Get booking data from location state
   const bookingData = location.state?.bookingData;
   const service = location.state?.service;
+  const services = location.state?.services; // For multi-service bookings
+  const couponFromState = location.state?.appliedCoupon;
+  const isMultiService = location.state?.isMultiService || false;
+  
+  // Initialize coupon from state if available
+  useEffect(() => {
+    if (couponFromState) {
+      setAppliedCoupon(couponFromState);
+    }
+  }, [couponFromState]);
+  
+  // Calculate amounts
+  // For multi-service, calculate from bookingData.total_amount or sum of services
+  // For single service, use service.price
+  const originalAmount = isMultiService 
+    ? (bookingData?.total_amount || (services?.reduce((sum, s) => sum + parseFloat(s.service?.price || s.price || 0) * (s.quantity || 1), 0) || 0))
+    : parseFloat(service?.price || 0);
+  const discountAmount = appliedCoupon?.discount_amount || 0;
+  const finalAmount = Math.max(0, originalAmount - discountAmount);
 
   useEffect(() => {
-    if (!bookingData || !service) {
-      toast.error('Invalid payment request');
-      navigate('/services');
+    // Validate that we have the necessary data
+    if (!bookingData) {
+      toast.error('Invalid payment request. Missing booking information.');
+      navigate('/book');
       return;
     }
-  }, [bookingData, service, navigate]);
+    
+    // For single service, we need service object
+    // For multi-service, we need services array
+    if (!isMultiService && !service) {
+      toast.error('Invalid payment request. Missing service information.');
+      navigate('/book');
+      return;
+    }
+    
+    if (isMultiService && (!services || services.length === 0)) {
+      toast.error('Invalid payment request. Missing service information.');
+      navigate('/book');
+      return;
+    }
+  }, [bookingData, service, services, isMultiService, navigate]);
 
   useEffect(() => {
     // Auto-process payment after countdown
@@ -44,11 +83,19 @@ const PaymentPage = () => {
     // Simulate payment processing
     setTimeout(async () => {
       try {
-        // Create booking with dummy payment
-        await bookingService.create({
+        // Create booking with dummy payment and coupon if applied
+        const bookingPayload = {
           ...bookingData,
-          payment_method: 'dummy'
-        });
+          payment_method: 'dummy',
+          total_amount: finalAmount // Ensure total_amount is set
+        };
+
+        if (appliedCoupon) {
+          bookingPayload.coupon_id = appliedCoupon.id;
+          bookingPayload.coupon_discount_amount = discountAmount;
+        }
+
+        await bookingService.create(bookingPayload);
         
         setPaymentStatus('success');
         toast.success('Payment successful! Booking confirmed.');
@@ -59,7 +106,10 @@ const PaymentPage = () => {
         }, 2000);
       } catch (error) {
         setPaymentStatus('failed');
-        toast.error(error.message || 'Payment failed. Please try again.');
+        const errorMessage = error.response?.data?.message || error.message || 'Payment failed. Please try again.';
+        toast.error(errorMessage);
+        
+        // Don't auto-redirect on failure, let user retry or go back
       } finally {
         setProcessing(false);
       }
@@ -67,10 +117,71 @@ const PaymentPage = () => {
   };
 
   const handleCancel = () => {
-    navigate(-1);
+    // Navigate back to booking page
+    // For multi-service, go to /book, for single service, try to go back or to /book
+    if (isMultiService) {
+      navigate('/book', { 
+        state: { 
+          bookingData, 
+          services, 
+          appliedCoupon, 
+          isMultiService 
+        } 
+      });
+    } else {
+      // For single service, try to preserve state or go to /book
+      navigate('/book', { 
+        state: { 
+          bookingData, 
+          service, 
+          appliedCoupon 
+        } 
+      });
+    }
   };
 
-  if (!bookingData || !service) {
+  const handleApplyCoupon = async () => {
+    if (!couponCode.trim()) {
+      setCouponError('Please enter a coupon code');
+      return;
+    }
+
+    if (!service || !bookingData) {
+      setCouponError('Service information is missing');
+      return;
+    }
+
+    setValidatingCoupon(true);
+    setCouponError('');
+
+    try {
+      const response = await couponService.validateCoupon({
+        coupon_code: couponCode.trim().toUpperCase(),
+        service_id: isMultiService ? (services?.[0]?.service?.id || services?.[0]?.service_id) : (bookingData.service_id || service?.id),
+        amount: originalAmount
+      });
+
+      if (response.data?.coupon) {
+        setAppliedCoupon(response.data.coupon);
+        toast.success('Coupon applied successfully!');
+        setCouponError('');
+      }
+    } catch (error) {
+      setCouponError(error.response?.data?.message || error.message || 'Invalid coupon code');
+      setAppliedCoupon(null);
+    } finally {
+      setValidatingCoupon(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponCode('');
+    setCouponError('');
+  };
+
+  // Don't render if essential data is missing
+  if (!bookingData || (!isMultiService && !service) || (isMultiService && (!services || services.length === 0))) {
     return null;
   }
 
@@ -112,15 +223,110 @@ const PaymentPage = () => {
 
             {/* Service Details */}
             <div className="bg-gray-50 rounded-lg p-4 space-y-3">
-              <div className="flex justify-between items-start">
-                <div className="flex-1">
-                  <p className="text-sm text-gray-500">Service</p>
-                  <p className="font-semibold text-gray-900">{service.service_name}</p>
-                  <p className="text-xs text-gray-500 mt-1">{service.service_category}</p>
+              {isMultiService ? (
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-gray-700 mb-2">Services</p>
+                  {services?.map((item, index) => (
+                    <div key={index} className="flex justify-between items-start pb-2 border-b border-gray-200 last:border-0">
+                      <div className="flex-1">
+                        <p className="font-semibold text-gray-900">{item.service?.service_name || item.service_name}</p>
+                        <p className="text-xs text-gray-500 mt-1">Quantity: {item.quantity || 1}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-medium text-gray-900">
+                          ₹{((parseFloat(item.service?.price || item.price || 0)) * (item.quantity || 1)).toFixed(2)}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="flex justify-between items-start pt-2 border-t border-gray-300">
+                    <div className="flex-1">
+                      <p className="text-sm text-gray-500">Total</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xl font-bold text-gray-900">₹{originalAmount.toFixed(2)}</p>
+                    </div>
+                  </div>
                 </div>
-                <div className="text-right">
-                  <p className="text-sm text-gray-500">Amount</p>
-                  <p className="text-xl font-bold text-gray-900">₹{service.price}</p>
+              ) : (
+                <div className="flex justify-between items-start">
+                  <div className="flex-1">
+                    <p className="text-sm text-gray-500">Service</p>
+                    <p className="font-semibold text-gray-900">{service?.service_name}</p>
+                    <p className="text-xs text-gray-500 mt-1">{service?.service_category}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm text-gray-500">Amount</p>
+                    <p className="text-xl font-bold text-gray-900">₹{originalAmount.toFixed(2)}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Coupon Code Section */}
+              <div className="pt-3 border-t border-gray-200">
+                <p className="text-sm font-semibold text-gray-700 mb-2">Have a coupon code?</p>
+                {!appliedCoupon ? (
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={couponCode}
+                      onChange={(e) => {
+                        setCouponCode(e.target.value.toUpperCase());
+                        setCouponError('');
+                      }}
+                      placeholder="Enter coupon code"
+                      className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
+                      disabled={validatingCoupon || processing || paymentStatus !== null}
+                    />
+                    <button
+                      onClick={handleApplyCoupon}
+                      disabled={validatingCoupon || processing || paymentStatus !== null || !couponCode.trim()}
+                      className="px-4 py-2 bg-purple-600 text-white rounded-lg font-semibold hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+                    >
+                      {validatingCoupon ? 'Applying...' : 'Apply'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="bg-green-50 border border-green-200 rounded-lg p-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1">
+                        <p className="text-sm font-semibold text-green-800">
+                          {appliedCoupon.coupon_code} Applied!
+                        </p>
+                        <p className="text-xs text-green-600 mt-1">
+                          You saved ₹{discountAmount.toFixed(2)}
+                        </p>
+                      </div>
+                      <button
+                        onClick={handleRemoveCoupon}
+                        disabled={processing || paymentStatus !== null}
+                        className="text-green-700 hover:text-green-900 text-sm font-medium disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {couponError && (
+                  <p className="text-xs text-red-600 mt-2">{couponError}</p>
+                )}
+              </div>
+
+              {/* Amount Breakdown */}
+              <div className="pt-3 border-t border-gray-200 space-y-2">
+                <div className="flex justify-between text-sm">
+                  <span className="text-gray-600">Subtotal</span>
+                  <span className="text-gray-900">₹{originalAmount.toFixed(2)}</span>
+                </div>
+                {appliedCoupon && (
+                  <div className="flex justify-between text-sm">
+                    <span className="text-green-600">Discount ({appliedCoupon.coupon_code})</span>
+                    <span className="text-green-600">-₹{discountAmount.toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-base font-bold pt-2 border-t border-gray-300">
+                  <span className="text-gray-900">Total Amount</span>
+                  <span className="text-purple-600">₹{finalAmount.toFixed(2)}</span>
                 </div>
               </div>
               <div className="pt-3 border-t border-gray-200">
@@ -185,13 +391,21 @@ const PaymentPage = () => {
                   </svg>
                 </div>
                 <p className="text-red-700 font-bold text-lg">Payment Failed</p>
-                <p className="text-sm text-gray-500 mt-2">Please try again</p>
-                <button
-                  onClick={processPayment}
-                  className="mt-4 bg-purple-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-purple-700 transition-colors"
-                >
-                  Retry Payment
-                </button>
+                <p className="text-sm text-gray-500 mt-2">Please try again or choose a different payment method</p>
+                <div className="flex gap-3 justify-center mt-4">
+                  <button
+                    onClick={processPayment}
+                    className="bg-purple-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-purple-700 transition-colors"
+                  >
+                    Retry Payment
+                  </button>
+                  <button
+                    onClick={() => navigate('/book', { state: { bookingData, service, services, appliedCoupon, isMultiService } })}
+                    className="bg-gray-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-gray-700 transition-colors"
+                  >
+                    Change Payment Method
+                  </button>
+                </div>
               </div>
             )}
 

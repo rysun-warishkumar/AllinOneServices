@@ -30,6 +30,19 @@ class User {
     return rows[0];
   }
 
+  static async findAll(filters = {}) {
+    let query = 'SELECT id, name, email, mobile, date_of_birth, user_type, created_at FROM users WHERE 1=1';
+    const params = [];
+
+    if (filters.user_type) {
+      query += ' AND user_type = ?';
+      params.push(filters.user_type);
+    }
+
+    const [rows] = await pool.execute(query, params);
+    return rows;
+  }
+
   static async verifyPassword(password, password_hash) {
     return await bcrypt.compare(password, password_hash);
   }

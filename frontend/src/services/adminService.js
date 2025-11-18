@@ -36,6 +36,20 @@ export const adminService = {
   getCustomerTransactions: (userId, params) => api.get(`/admin/wallets/${userId}/transactions`, { params }),
   getAllTransactions: (params) => api.get('/admin/wallet-transactions', { params }),
   adjustWallet: (userId, data) => api.post(`/admin/wallets/${userId}/adjust`, data),
+  
+  // Coupons
+  getAllCoupons: (params) => api.get('/admin/coupons', { params }),
+  getCouponById: (id) => api.get(`/admin/coupons/${id}`),
+  createCoupon: (data) => api.post('/admin/coupons', data),
+  updateCoupon: (id, data) => api.put(`/admin/coupons/${id}`, data),
+  deleteCoupon: (id) => api.delete(`/admin/coupons/${id}`),
+  getCouponUsage: (id) => api.get(`/admin/coupons/${id}/usage`),
+  // Home Gallery Management
+  getHomeGalleryImages: () => api.get('/admin/home-gallery/public'),
+  getAllHomeGalleryImages: () => api.get('/admin/home-gallery'),
+  createHomeGalleryImage: (data) => api.post('/admin/home-gallery', data),
+  updateHomeGalleryImage: (id, data) => api.put(`/admin/home-gallery/${id}`, data),
+  deleteHomeGalleryImage: (id) => api.delete(`/admin/home-gallery/${id}`),
 };
 
 export const uploadService = {
